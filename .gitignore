@@ -1,0 +1,19 @@
+# Operációs rendszer által generált fájlok
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Szerkesztő / IDE beállítások és ideiglenes fájlok
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Node / helyi szerver (ha később használsz npx vagy npm csomagokat)
+node_modules/
+npm-debug.log*
+
+# Ideiglenes mentések, naplók, érzékeny adatok
+*.log
+.env
+.env.local

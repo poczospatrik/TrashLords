@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "cards": [
+    {
+      "id": "kormany_megfigyeloje_galamb",
+      "name": "A kormány megfigyelője",
+      "type": "unit",
+      "cost": 1,
+      "attack": 1,
+      "health": 1,
+      "keywords": ["charge"],
+      "onPlay": null,
+      "description": "Roham. ",
+      "flavorText": "A szendvicsedre hajt. Meg a magánéletedre.",
+      "image": "assets/cards/kormany_megfigyelejoje_galamb.png"
+    },
+    {
+      "id": "bkv_ellenor",
+      "name": "BKV-ellenőr",
+      "type": "unit",
+      "cost": 2,
+      "attack": 2,
+      "health": 3,
+      "keywords": ["taunt"],
+      "onPlay": null,
+      "description": "Provokálás.",
+      "flavorText": "Jegyeket, bérleteket!",
+      "image": "assets/cards/bkv_ellenor.png"
+    },
+    {
+      "id": "biciklis_futar",
+      "name": "Biciklis Ételfutár",
+      "type": "unit",
+      "cost": 2,
+      "attack": 3,
+      "health": 1,
+      "keywords": ["charge"],
+      "onPlay": null,
+      "description": "Roham.",
+      "flavorText": "A pizza hideg, bár te gyrost rendeltél. Legalább végre ideért.",
+      "image": "assets/cards/biciklis_futar.png"
+    },
+    {
+      "id": "pogacsas_nagymama",
+      "name": "Pogácsás Nagymama",
+      "type": "unit",
+      "cost": 3,
+      "attack": 2,
+      "health": 3,
+      "keywords": [],
+      "onPlay": { "type": "draw", "amount": 1 },
+      "description": "Belépés: Húzz 1 lapot.",
+      "flavorText": "Egyél még, kisfiam, olyan sovány vagy!",
+      "image": "assets/cards/pogacsas_nagymama.png"
+    },
+    {
+      "id": "furogepes_szomszed",
+      "name": "Fúrógépes Szomszéd",
+      "type": "unit",
+      "cost": 3,
+      "attack": 3,
+      "health": 2,
+      "keywords": [],
+      "onPlay": { "type": "damageRandomEnemy", "amount": 2 },
+      "description": "Belépés: 2 sebzés egy véletlen ellenfélre (karakter vagy hős).",
+      "flavorText": "Vasárnap reggel hét óra... Tökéletes időpont egy kis fúráshoz!",
+      "image": "assets/cards/furogepes_szomszed.png"
+    },
+    {
+      "id": "ejszakai_taxis",
+      "name": "Éjszakai Taxis",
+      "type": "unit",
+      "cost": 5,
+      "attack": 5,
+      "health": 3,
+      "keywords": ["charge", "shield"],
+      "onPlay": null,
+      "description": "Roham. Pajzs.",
+      "flavorText": "Nyugi, a lámpa meg a tábla csak a kezdő sofőröknek szól.",
+      "image": "assets/cards/ejszakai_taxis.png"
+    },
+    {
+      "id": "okmanyirodai_ugyintezo",
+      "name": "Okmányirodai Ügyintéző",
+      "type": "unit",
+      "cost": 6,
+      "attack": 4,
+      "health": 7,
+      "keywords": ["taunt", "shield"],
+      "onPlay": null,
+      "description": "Provokálás. Pajzs.",
+      "flavorText": "Ebédszünet van. Fáradjon vissza holnap. Vagy jövő héten.",
+      "image": "assets/cards/okmanyirodai_ugyintezo.png"
+    },
+    {
+      "id": "hajnali_kave",
+      "name": "Hajnali Kávé",
+      "type": "spell",
+      "cost": 2,
+      "keywords": [],
+      "onPlay": { "type": "draw", "amount": 2 },
+      "description": "Húzz 2 lapot.",
+      "flavorText": "Ébren vagy? Nem. De legalább működsz.",
+      "image": "assets/cards/hajnali_kave.png"
+    },
+    {
+      "id": "adobevallas",
+      "name": "Adóbevallás",
+      "type": "spell",
+      "cost": 3,
+      "keywords": [],
+      "onPlay": { "type": "damageTarget", "amount": 3, "target": "enemy" },
+      "description": "Okozz 3 sebzést egy választott ellenséges karakternek vagy hősnek.",
+      "flavorText": "A NAV mindent lát. Téged is.",
+      "image": "assets/cards/adobevallas.png"
+    },
+    {
+      "id": "lakotelepi_grillparti",
+      "name": "Lakótelepi Grillparti",
+      "type": "spell",
+      "cost": 3,
+      "keywords": [],
+      "onPlay": { "type": "buffAllies", "attack": 1, "health": 1 },
+      "description": "Minden szövetséges karaktered +1/+1-et kap.",
+      "flavorText": "Valaki hozott sört, valaki hangfalat. Húst senki.",
+      "image": "assets/cards/lakotelepi_grillparti.png"
+    }
+  ]
+}

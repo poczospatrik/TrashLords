@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TrashLords – Kártyajáték</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <main id="game">
+      <!-- Ellenfél -->
+      <section class="hero-row enemy-row">
+        <div id="hero-ai" class="hero" data-zone="hero" data-owner="ai"></div>
+        <div id="hand-ai" class="enemy-hand" aria-label="A Gép keze"></div>
+      </section>
+      <section id="board-ai" class="board enemy-board" aria-label="A Gép pályája"></section>
+
+      <!-- Középső sáv -->
+      <section class="mid-bar">
+        <div id="turn-indicator" class="turn-indicator"></div>
+        <div id="hint" class="hint"></div>
+        <button id="end-turn-btn" class="btn end-turn">Kör vége</button>
+      </section>
+
+      <!-- Játékos -->
+      <section id="board-player" class="board player-board" aria-label="A te pályád"></section>
+      <section class="hero-row player-row">
+        <div id="hero-player" class="hero" data-zone="hero" data-owner="player"></div>
+        <div id="hand-player" class="hand" aria-label="A kezed"></div>
+      </section>
+    </main>
+
+    <aside id="sidebar">
+      <header class="side-header">
+        <h1>Trash<span>Lords</span></h1>
+        <button id="restart-btn" class="btn small">Új játék</button>
+      </header>
+      <div id="preview" class="panel preview-panel"></div>
+      <div class="panel log-panel">
+        <h2>Harcnapló</h2>
+        <ul id="log"></ul>
+      </div>
+    </aside>
+  </div>
+
+  <div id="banner" class="banner"></div>
+  <div id="showcase" class="showcase"></div>
+
+  <div id="gameover" class="overlay hidden">
+    <div class="overlay-box">
+      <h2 id="gameover-title"></h2>
+      <p id="gameover-text"></p>
+      <button id="new-game-btn" class="btn big">Új játék</button>
+    </div>
+  </div>
+
+  <div id="loading" class="overlay">
+    <div class="overlay-box">
+      <h2 id="loading-title">Betöltés…</h2>
+      <p id="loading-text"></p>
+    </div>
+  </div>
+
+  <!-- file:// alatt az ES modulok és a fetch nem működnek: adjunk érthető útmutatást. -->
+  <script>
+    if (location.protocol === 'file:') {
+      document.getElementById('loading-title').textContent = 'Helyi szerver szükséges';
+      document.getElementById('loading-text').innerHTML =
+        'A böngésző biztonsági okokból nem tölti be a modulokat közvetlenül fájlból.<br><br>' +
+        'Indítsd el a <code>start-server.bat</code> fájlt, vagy a projekt mappájában futtasd:<br>' +
+        '<code>python -m http.server 8000</code><br>majd nyisd meg: <code>http://localhost:8000</code>';
+    }
+  </script>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
