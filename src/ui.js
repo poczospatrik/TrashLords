@@ -5,6 +5,7 @@
 // ============================================================================
 import { PLAYER, AI, KEYWORDS, RULES } from './state.js';
 import * as engine from './engine.js';
+import { DIFFICULTIES } from './ai.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const ESC_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -21,6 +22,11 @@ const view = {
   logLastId: 0,
   toastTimer: null,
   toastActive: false,
+  difficulty: 'normal',
+  catalog: [],
+  galleryFilter: 'all',
+  gallerySearch: '',
+  gallerySort: 'cost-asc',
 };
 const imageOk = new Map(); // képútvonal -> betölthető-e
 
@@ -48,8 +54,40 @@ export function initUI(handlers) {
   });
   document.addEventListener('mouseover', onHover);
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && clearSelection()) rerender();
+    if (e.key === 'Escape') {
+      if (isGalleryOpen()) { closeGallery(); return; }
+      if (isHelpOpen()) { closeHelp(); return; }
+      if (clearSelection()) rerender();
+    }
   });
+  // Kártyagyűjtemény ablak
+  for (const btn of document.querySelectorAll('[data-open-gallery]')) btn.addEventListener('click', openGallery);
+  $('#gallery-close').addEventListener('click', closeGallery);
+  $('#gallery').addEventListener('click', (e) => { if (e.target.id === 'gallery') closeGallery(); });
+  for (const btn of document.querySelectorAll('[data-gallery-filter]')) {
+    btn.addEventListener('click', () => {
+      view.galleryFilter = btn.dataset.galleryFilter;
+      for (const b of document.querySelectorAll('[data-gallery-filter]')) {
+        b.classList.toggle('active', b === btn);
+      }
+      renderGallery();
+    });
+  }
+  $('#gallery-search').addEventListener('input', (e) => {
+    view.gallerySearch = e.target.value.trim().toLowerCase();
+    renderGallery();
+  });
+  $('#gallery-sort').addEventListener('change', (e) => {
+    view.gallerySort = e.target.value;
+    renderGallery();
+  });
+  // Segítség ablak
+  for (const btn of document.querySelectorAll('[data-open-help]')) btn.addEventListener('click', openHelp);
+  $('#help-close').addEventListener('click', closeHelp);
+  $('#help').addEventListener('click', (e) => { if (e.target.id === 'help') closeHelp(); });
+  try {
+    if (!localStorage.getItem('trashlords.helpSeen')) openHelp();
+  } catch { /* localStorage nem elérhető – nem gond */ }
   $('#end-turn-btn').addEventListener('click', () => {
     if (!canAct()) return;
     clearSelection();
@@ -61,6 +99,9 @@ export function initUI(handlers) {
       view.handlers.onNewGame();
     }
   });
+  for (const btn of document.querySelectorAll('.diff-btn[data-difficulty]')) {
+    btn.addEventListener('click', () => view.handlers.onDifficultyChange?.(btn.dataset.difficulty));
+  }
   showPreview(null);
 }
 
@@ -80,6 +121,93 @@ export function preloadImages(cards) {
 export function setLocked(locked) {
   view.locked = locked;
   document.body.classList.toggle('ui-locked', locked);
+}
+
+export function setDifficulty(level) {
+  if (!DIFFICULTIES[level]) return;
+  view.difficulty = level;
+  for (const btn of document.querySelectorAll('.diff-btn[data-difficulty]')) {
+    const k = btn.dataset.difficulty;
+    const active = k === level;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    if (DIFFICULTIES[k]?.desc) btn.title = DIFFICULTIES[k].desc;
+  }
+}
+
+// --- Kártyagyűjtemény ablak ----------------------------------------------------------
+export function setCatalog(cards) {
+  view.catalog = (cards ?? []).map((c) => ({
+    ...c,
+    uid: `cat_${c.id}`,
+    cardId: c.id,
+    baseAttack: c.attack,
+    maxHealth: c.health,
+    baseHealth: c.health,
+    shield: Array.isArray(c.keywords) && c.keywords.includes('shield'),
+  }));
+  if (isGalleryOpen()) renderGallery();
+}
+
+const isGalleryOpen = () => !$('#gallery').classList.contains('hidden');
+export function openGallery() {
+  renderGallery();
+  $('#gallery').classList.remove('hidden');
+  $('#gallery-close').focus();
+}
+export function closeGallery() {
+  $('#gallery').classList.add('hidden');
+}
+
+function renderGallery() {
+  const grid = $('#gallery-grid');
+  const countEl = $('#gallery-count');
+  const q = view.gallerySearch;
+
+  let list = view.catalog.filter((c) => {
+    if (view.galleryFilter !== 'all' && c.type !== view.galleryFilter) return false;
+    if (!q) return true;
+    const kwText = c.keywords.map((k) => `${k} ${KEYWORDS[k]?.label ?? ''}`).join(' ');
+    const hay = `${c.name} ${c.description} ${c.flavorText} ${kwText}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  if (view.gallerySort === 'cost-desc') {
+    list.sort((a, b) => b.cost - a.cost || a.name.localeCompare(b.name, 'hu'));
+  } else if (view.gallerySort === 'name-asc') {
+    list.sort((a, b) => a.name.localeCompare(b.name, 'hu'));
+  } else {
+    list.sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name, 'hu'));
+  }
+
+  const units = view.catalog.filter((c) => c.type === 'unit').length;
+  const spells = view.catalog.filter((c) => c.type === 'spell').length;
+  countEl.textContent = list.length === view.catalog.length
+    ? `${view.catalog.length} kártya (${units} karakter · ${spells} varázslat)`
+    : `${list.length} / ${view.catalog.length} kártya`;
+
+  if (!list.length) {
+    grid.innerHTML = '<p class="gallery-empty">Nincs a szűrésnek megfelelő kártya.</p>';
+    return;
+  }
+
+  grid.innerHTML = list.map((c) => `
+    <div class="gallery-item">
+      ${cardHTML(c, { zone: 'gallery' })}
+      ${c.flavorText ? `<p class="gallery-flavor">„${esc(c.flavorText)}”</p>` : ''}
+    </div>
+  `).join('');
+}
+
+// --- Segítség (szabályok) ablak --------------------------------------------------------
+const isHelpOpen = () => !$('#help').classList.contains('hidden');
+export function openHelp() {
+  $('#help').classList.remove('hidden');
+  $('#help-close').focus();
+}
+export function closeHelp() {
+  $('#help').classList.add('hidden');
+  try { localStorage.setItem('trashlords.helpSeen', '1'); } catch { /* nem gond */ }
 }
 
 export function resetSelection() {
@@ -173,14 +301,20 @@ function renderHero(state, pid, targets) {
     const cls = i < p.mana ? 'full' : i < p.maxMana ? 'spent' : 'locked';
     crystals += `<span class="crystal ${cls}"></span>`;
   }
+  const penalty = p.nextTurnManaPenalty ?? 0;
+  const penaltyBadge = penalty > 0
+    ? `<span class="mana-penalty" title="Mana-lassítás: a következő saját körében ${penalty} manával kevesebbet kap.">⏳ -${penalty} mana</span>`
+    : '';
+  const diffLabel = DIFFICULTIES[view.difficulty]?.label ?? '';
+  const heroTitle = pid === PLAYER ? 'Te' : `A Gép <span class="ai-diff-tag">${esc(diffLabel)}</span>`;
   el.innerHTML = `
     <div class="hero-portrait">${pid === PLAYER ? '🧑‍🎤' : '🤖'}</div>
     <div class="hero-info">
-      <div class="hero-name">${pid === PLAYER ? 'Te' : 'A Gép'}</div>
+      <div class="hero-name">${heroTitle}</div>
       <div class="hero-hp" title="Életerő">❤️ <b>${Math.max(0, p.hp)}</b><small>/${p.maxHp}</small></div>
     </div>
     <div class="hero-meta">
-      <div class="mana" title="Mana: elérhető / maximum">💧 <b>${p.mana}/${p.maxMana}</b></div>
+      <div class="mana" title="Mana: elérhető / maximum">${penaltyBadge}<span class="mana-pill"><span class="mana-drop">💧</span><b class="mana-cur">${p.mana}</b><span class="mana-max">/${p.maxMana}</span></span></div>
       <div class="crystals">${crystals}</div>
       <div class="deck-info" title="Pakli / kéz">🂠 ${p.deck.length} · ✋ ${p.hand.length}/${RULES.maxHand}</div>
     </div>`;
@@ -212,7 +346,7 @@ function renderBoard(state, pid, targets) {
 function renderHand(state) {
   const hand = state.players[PLAYER].hand;
   const el = $('#hand-player');
-  el.classList.toggle('crowded', hand.length > 5);
+  el.style.setProperty('--hand-count', String(Math.max(1, hand.length)));
   el.innerHTML = hand.map((c) => {
     view.cardIndex.set(c.uid, c);
     const cls = [];
@@ -285,18 +419,22 @@ function renderGameOver(state) {
     [AI]: 'A Gép ezúttal jobb volt. Visszavágó?',
     draw: 'Mindkét hős egyszerre esett el.',
   };
+  const diffLabel = DIFFICULTIES[view.difficulty]?.label ?? '';
   $('#gameover-title').textContent = titles[state.winner];
-  $('#gameover-text').textContent = `${texts[state.winner]} (${Math.ceil(state.turn / 2)}. körben)`;
+  $('#gameover-text').textContent = `${texts[state.winner]} (${diffLabel} · ${Math.ceil(state.turn / 2)}. körben)`;
   el.classList.remove('hidden');
   el.dataset.result = state.winner;
 }
 
 // --- Kártya HTML --------------------------------------------------------------------
 function artHTML(card) {
+  const hue = hashHue(card.cardId);
   if (card.image && imageOk.get(card.image)) {
-    return `<div class="card-art"><img src="${esc(card.image)}" alt="${esc(card.name)}" draggable="false"></div>`;
+    // Átlátszó hátterű figura színes "háttérfal" előtt; a fókusz kártyánként állítható.
+    const focus = card.imageFocus ? `--focus:${esc(card.imageFocus)};` : '';
+    return `<div class="card-art has-img" style="--hue:${hue};${focus}"><img src="${esc(card.image)}" alt="${esc(card.name)}" draggable="false"></div>`;
   }
-  return `<div class="card-art placeholder" style="--hue:${hashHue(card.cardId)}">
+  return `<div class="card-art placeholder" style="--hue:${hue}">
       ${card.type === 'unit' ? SILHOUETTE_SVG : SPELL_SVG}
       <span class="ph-initials">${esc(initials(card.name))}</span>
     </div>`;
@@ -326,7 +464,7 @@ function cardHTML(card, { zone, owner = '', classes = '' }) {
 // --- Előnézet (hover) ------------------------------------------------------------------
 function onHover(e) {
   const el = e.target.closest?.('.card[data-uid]');
-  if (!el || el.dataset.zone === 'preview' || el.dataset.zone === 'showcase') return;
+  if (!el || el.dataset.zone === 'preview' || el.dataset.zone === 'showcase' || el.dataset.zone === 'gallery') return;
   const card = view.cardIndex.get(el.dataset.uid);
   if (card) showPreview(card);
 }
@@ -342,6 +480,8 @@ function showPreview(card) {
   el.innerHTML = `
     <div class="preview-card">${cardHTML(card, { zone: 'preview' })}</div>
     <div class="preview-info">
+      <div class="preview-title">${esc(card.name)} <span>${card.type === 'unit' ? `Karakter · ${card.attack}/${card.health}` : 'Varázslat'} · ${card.cost} mana</span></div>
+      ${card.description ? `<p class="preview-desc">${esc(card.description)}</p>` : ''}
       ${card.flavorText ? `<p class="flavor">„${esc(card.flavorText)}”</p>` : ''}
       ${kwList ? `<ul class="kw-list">${kwList}</ul>` : ''}
     </div>`;
@@ -430,6 +570,17 @@ function flash(el, cls, ms = 650) {
   el.classList.add(cls);
   setTimeout(() => el.classList.remove(cls), ms);
 }
+let screenFxTimer = null;
+function flashScreen(cls, ms = 750) {
+  const el = $('#screen-fx');
+  if (!el) return;
+  el.classList.remove('fx-damage', 'fx-heal');
+  void el.offsetWidth;
+  el.classList.add(cls);
+  clearTimeout(screenFxTimer);
+  screenFxTimer = setTimeout(() => el.classList.remove('fx-damage', 'fx-heal'), ms);
+}
+
 const shake = (el) => flash(el, 'shake', 400);
 
 const floaterCount = new WeakMap();
@@ -475,8 +626,9 @@ function playEffects(events, ghosts) {
     switch (ev.type) {
       case 'damage': {
         const el = elFor(ev.ref);
-        flash(el, 'hit');
+        flash(el, 'hit', 750);
         floater(el, `-${ev.amount}`, 'dmg');
+        if (ev.ref?.kind === 'hero' && ev.ref.owner === PLAYER) flashScreen('fx-damage', 720);
         break;
       }
       case 'shield': {
@@ -491,6 +643,23 @@ function playEffects(events, ghosts) {
         floater(el, `+${ev.attack}/+${ev.health}`, 'buff');
         break;
       }
+      case 'heal': {
+        const el = elFor(ev.ref);
+        flash(el, 'heal-flash', 780);
+        floater(el, `+${ev.amount} HP`, 'heal');
+        if (ev.ref?.kind === 'hero' && ev.ref.owner === PLAYER) flashScreen('fx-heal', 780);
+        break;
+      }
+      case 'manaLock': {
+        const el = elFor(ev.ref);
+        flash(el, 'mana-lock-flash');
+        floater(el, `⏳ -${ev.amount} mana`, 'mana');
+        break;
+      }
+      case 'manaPenaltyApplied':
+        floater(elFor(engine.heroRef(ev.owner)), `-${ev.amount} mana`, 'mana');
+        if (ev.owner === PLAYER) toast(`Mana-lassítás: ebben a körben ${ev.amount} manával kevesebbet kaptál.`);
+        break;
       case 'attack':
         flash(elFor(ev.attacker), ev.attacker.owner === PLAYER ? 'lunge-up' : 'lunge-down', 450);
         flash(elFor(ev.target), 'targeted', 450);

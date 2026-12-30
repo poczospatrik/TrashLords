@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TrashLords – Kártyajáték</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
   <div id="app">
@@ -25,17 +25,29 @@
 
       <!-- Játékos -->
       <section id="board-player" class="board player-board" aria-label="A te pályád"></section>
-      <section class="hero-row player-row">
+      <section id="hand-player" class="hand" aria-label="A kezed"></section>
+      <section class="hero-row player-hero-row">
         <div id="hero-player" class="hero" data-zone="hero" data-owner="player"></div>
-        <div id="hand-player" class="hand" aria-label="A kezed"></div>
       </section>
     </main>
 
     <aside id="sidebar">
       <header class="side-header">
         <h1>Trash<span>Lords</span></h1>
-        <button id="restart-btn" class="btn small">Új játék</button>
+        <div class="side-actions">
+          <button class="btn small gallery-btn" data-open-gallery title="Összes kártya megtekintése">🃏 Kártyák</button>
+          <button class="btn small help-btn" data-open-help title="Szabályok és irányítás">❓ Segítség</button>
+          <button id="restart-btn" class="btn small">Új játék</button>
+        </div>
       </header>
+      <div class="difficulty-bar" role="group" aria-label="Nehézségi szint">
+        <span class="diff-label">Nehézség:</span>
+        <div class="diff-pills">
+          <button type="button" class="diff-btn" data-difficulty="easy">Könnyű</button>
+          <button type="button" class="diff-btn" data-difficulty="normal">Normál</button>
+          <button type="button" class="diff-btn" data-difficulty="hard">Nehéz</button>
+        </div>
+      </div>
       <div id="preview" class="panel preview-panel"></div>
       <div class="panel log-panel">
         <h2>Harcnapló</h2>
@@ -46,6 +58,96 @@
 
   <div id="banner" class="banner"></div>
   <div id="showcase" class="showcase"></div>
+  <div id="screen-fx" class="screen-fx" aria-hidden="true"></div>
+  <!-- Kis kijelzőn (amikor az oldalsáv lekerül alulra) is elérhető sarok-gomb -->
+  <button class="help-fab" data-open-help title="Segítség" aria-label="Segítség">?</button>
+
+  <!-- Kártyagyűjtemény / Kártyák menü -->
+  <div id="gallery" class="overlay gallery-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="gallery-title">
+    <div class="overlay-box gallery-box">
+      <button id="gallery-close" class="help-close" aria-label="Bezárás" title="Bezárás (Esc)">✕</button>
+      <div class="gallery-header">
+        <div>
+          <h2 id="gallery-title">🃏 Kártyák a játékban</h2>
+          <span id="gallery-count" class="gallery-count"></span>
+        </div>
+        <div class="gallery-controls">
+          <div class="gallery-filters" role="group" aria-label="Típus szűrő">
+            <button type="button" class="filter-btn active" data-gallery-filter="all">Összes</button>
+            <button type="button" class="filter-btn" data-gallery-filter="unit">Karakterek</button>
+            <button type="button" class="filter-btn" data-gallery-filter="spell">Varázslatok</button>
+          </div>
+          <input id="gallery-search" class="gallery-search" type="search" placeholder="Keresés név, leírás, kulcsszó…" aria-label="Kártyák keresése">
+          <select id="gallery-sort" class="gallery-sort" aria-label="Rendezés">
+            <option value="cost-asc">Mana szerint ↑</option>
+            <option value="cost-desc">Mana szerint ↓</option>
+            <option value="name-asc">Név szerint A–Z</option>
+          </select>
+        </div>
+      </div>
+      <div id="gallery-grid" class="gallery-grid"></div>
+    </div>
+  </div>
+
+  <!-- Segítség / Szabályok -->
+  <div id="help" class="overlay help-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="help-title">
+    <div class="overlay-box help-box">
+      <button id="help-close" class="help-close" aria-label="Bezárás" title="Bezárás (Esc)">✕</button>
+      <h2 id="help-title">Hogyan kell játszani?</h2>
+
+      <section>
+        <h3>🎯 A játék célja</h3>
+        <p>Csökkentsd <b>a Gép hősének életerejét 0-ra</b>, mielőtt ő a tiédet. Mindkét hős <b>20 HP</b>-val indul.</p>
+      </section>
+
+      <section>
+        <h3>🔄 A kör menete</h3>
+        <ul>
+          <li>A körödben a <b>maximális manád +1-gyel nő</b> (legfeljebb 10-ig), feltöltődik, és <b>húzol 1 lapot</b>.</li>
+          <li>Kijátszhatsz annyi lapot, amennyire a manád elég (a kártya bal felső sarkában lévő kék szám a költsége).</li>
+          <li>A <b>zöld keretes</b> karaktereiddel támadhatsz. A frissen lerakott karakter csak a következő körödben támadhat.</li>
+          <li>Ha végeztél, nyomd meg a <b>„Kör vége”</b> gombot.</li>
+          <li>A kezedben legfeljebb 7 lap, a pályán oldalanként legfeljebb 5 karakter lehet. Ha üres a paklid, minden húzásnál egyre nagyobb sebzést kapsz.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h3>⚔️ Támadás</h3>
+        <p>Ha karaktert támadsz, <b>a két karakter egyszerre sebzi egymást</b> (sárga szám = támadás, piros szám = életerő). A 0 életerőre került karakter elpusztul. A hőst is támadhatod közvetlenül.</p>
+      </section>
+
+      <section>
+        <h3>🏷️ Kulcsszavak</h3>
+        <dl class="help-keywords">
+          <dt>🚧 Provokálás</dt><dd>Amíg ilyen karakter áll az ellenfél oldalán, csak őt lehet megtámadni.</dd>
+          <dt>⚡ Roham</dt><dd>Kijátszás után azonnal támadhat.</dd>
+          <dt>🛡️ Pajzs</dt><dd>Az első sebzést teljesen elnyeli, utána eltűnik (kék buborék jelzi).</dd>
+        </dl>
+      </section>
+
+      <section>
+        <h3>✨ Effektek</h3>
+        <dl class="help-keywords">
+          <dt>▶ Belépés</dt><dd>A kártya kijátszásakor egyszer azonnal lefut: lapot húzhatsz, sebezhetsz, erősítheted a karaktereidet stb.</dd>
+          <dt>💚 Gyógyítás</dt><dd>Életerőt tölt vissza a hősödnek, de legfeljebb a maximális 20 HP-ig.</dd>
+          <dt>⏳ Mana-lassítás</dt><dd>Az ellenfél a következő körében kevesebb manát kap. A hős mana-kijelzője mellett egy narancs <span class="mana-penalty">⏳ -1 mana</span> jelvény mutatja.</dd>
+        </dl>
+      </section>
+
+      <section>
+        <h3>🖱️ Irányítás</h3>
+        <ol>
+          <li><b>Kattints egy lapra</b> a kezedben a kijátszáshoz. Célzott lapnál ezután <b>kattints a pirosan villogó célpontra</b>.</li>
+          <li>Támadáshoz <b>kattints egy zöld keretes karakteredre</b>, majd a célpontra.</li>
+          <li>Ha meggondoltad magad: <b>jobb klikk</b> vagy <b>Esc</b>.</li>
+          <li>A kör befejezése: <b>„Kör vége”</b> gomb.</li>
+        </ol>
+        <p class="help-tip">Tipp: vidd az egeret bármelyik kártya fölé, és a jobb oldali sávban megjelenik a nagyított változata.</p>
+      </section>
+
+      <div class="help-footer"><button class="btn" onclick="document.getElementById('help-close').click()">Értem, játsszunk!</button></div>
+    </div>
+  </div>
 
   <div id="gameover" class="overlay hidden">
     <div class="overlay-box">
@@ -72,6 +174,6 @@
         '<code>python -m http.server 8000</code><br>majd nyisd meg: <code>http://localhost:8000</code>';
     }
   </script>
-  <script type="module" src="src/main.js"></script>
+  <script type="module" src="src/main.js?v=4"></script>
 </body>
 </html>

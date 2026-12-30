@@ -3,16 +3,36 @@
 // ============================================================================
 import { createGameState, validateCards, drainEvents, PLAYER, AI } from './state.js';
 import * as engine from './engine.js';
-import { chooseAction } from './ai.js';
+import { chooseAction, DIFFICULTIES } from './ai.js';
 import * as ui from './ui.js';
 
-const AI_START_DELAY = 900;  // ms – mielőtt a Gép lépni kezd
-const AI_STEP_DELAY = 950;   // ms – a Gép lépései között
-const AI_MAX_ACTIONS = 40;   // biztonsági korlát egy körre
+const AI_FIRST_THINK_MIN = 1100; // ms – kör eleji gondolkodás az első lépés előtt
+const AI_FIRST_THINK_MAX = 1500;
+const AI_STEP_THINK_MIN = 600;   // ms – 0.6–1.0s gondolkodási idő lépések között
+const AI_STEP_THINK_MAX = 1000;
+const AI_MAX_ACTIONS = 40;       // biztonsági korlát egy körre
+const DIFF_KEY = 'trashlords.difficulty';
+
+const randomDelay = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
 
 let cardData = null;
 let state = null;
 let gameId = 0;
+let difficulty = loadDifficulty();
+
+function loadDifficulty() {
+  try {
+    const saved = localStorage.getItem(DIFF_KEY);
+    if (saved && DIFFICULTIES[saved]) return saved;
+  } catch { /* localStorage nem elérhető */ }
+  return 'normal';
+}
+
+function saveDifficulty(level) {
+  try {
+    localStorage.setItem(DIFF_KEY, level);
+  } catch { /* localStorage nem elérhető */ }
+}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -61,16 +81,27 @@ const handlers = {
   onNewGame() {
     newGame();
   },
+  onDifficultyChange(next) {
+    if (!DIFFICULTIES[next]) return;
+    difficulty = next;
+    saveDifficulty(difficulty);
+    ui.setDifficulty(difficulty);
+    ui.toast(`Nehézség: ${DIFFICULTIES[difficulty].label}`, 'info');
+    refresh();
+  },
 };
 
 async function runAiTurn() {
   const myGame = gameId;
   ui.setLocked(true);
-  await sleep(AI_START_DELAY);
   for (let i = 0; i < AI_MAX_ACTIONS; i++) {
+    const delay = i === 0
+      ? randomDelay(AI_FIRST_THINK_MIN, AI_FIRST_THINK_MAX)
+      : randomDelay(AI_STEP_THINK_MIN, AI_STEP_THINK_MAX);
+    await sleep(delay);
     if (myGame !== gameId) return; // közben új játék indult
     if (state.winner || state.current !== AI) break;
-    const action = chooseAction(state, AI) ?? { type: 'end' };
+    const action = chooseAction(state, AI, difficulty) ?? { type: 'end' };
     let result;
     if (action.type === 'play') result = engine.playCard(state, AI, action.uid, action.target);
     else if (action.type === 'attack') result = engine.attack(state, AI, action.attackerUid, action.target);
@@ -82,7 +113,6 @@ async function runAiTurn() {
     }
     refresh();
     if (action.type === 'end' || !result.ok) break;
-    await sleep(AI_STEP_DELAY);
   }
   if (myGame !== gameId) return;
   if (!state.winner && state.current === AI) { // biztonsági háló
@@ -94,9 +124,11 @@ async function runAiTurn() {
 
 async function boot() {
   ui.initUI(handlers);
+  ui.setDifficulty(difficulty);
   try {
     cardData = await loadCardData();
     await ui.preloadImages(cardData.cards);
+    ui.setCatalog(cardData.cards);
     ui.showLoading(null);
     newGame();
   } catch (err) {
@@ -109,7 +141,12 @@ async function boot() {
   }
 }
 
-// Fejlesztői hozzáférés a konzolból: TrashLords.state, TrashLords.engine
-window.TrashLords = { get state() { return state; }, engine, newGame };
+// Fejlesztői hozzáférés a konzolból: TrashLords.state, TrashLords.engine, TrashLords.difficulty
+window.TrashLords = {
+  get state() { return state; },
+  get difficulty() { return difficulty; },
+  engine,
+  newGame,
+};
 
 boot();

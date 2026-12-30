@@ -1,5 +1,5 @@
 // ============================================================================
-// ai.js – Egyszerű, de értelmes AI ellenfél.
+// ai.js – Állítható nehézségű AI ellenfél, láncolható onPlay effektekkel.
 // chooseAction() mindig EGY következő lépést ad vissza, így a UI lépésenként
 // animálhatja a gép körét:
 //   { type: 'play', uid, target } | { type: 'attack', attackerUid, target } | { type: 'end' }
@@ -7,78 +7,182 @@
 import { RULES, opponentOf } from './state.js';
 import * as engine from './engine.js';
 
+export const DIFFICULTIES = Object.freeze({
+  easy: {
+    id: 'easy',
+    label: 'Könnyű',
+    desc: 'Hibázik néha a célzásban és a cserékben, nem mindig számolja ki a halálos csapást.',
+    playNoise: 42,
+    randomPlayChance: 0.42,
+    skipPlayChance: 0.25,
+    randomTargetChance: 0.55,
+    lethalChance: 0.1,
+    attackNoise: 18,
+    minAttackScore: -12,
+    skipAttackChance: 0.16,
+    minBuffAllies: 1,
+    strictSpellGate: false,
+  },
+  normal: {
+    id: 'normal',
+    label: 'Normál',
+    desc: 'Kiegyensúlyozott ellenfél: értelmesen játszik, de néha pontatlan.',
+    playNoise: 28,
+    randomPlayChance: 0.15,
+    skipPlayChance: 0.08,
+    randomTargetChance: 0.35,
+    lethalChance: 0.45,
+    attackNoise: 13,
+    minAttackScore: -5,
+    skipAttackChance: 0.06,
+    minBuffAllies: 2,
+    strictSpellGate: true,
+  },
+  hard: {
+    id: 'hard',
+    label: 'Nehéz',
+    desc: 'A legerősebb gép: pontosan számol, jó cseréket keres és mindig megtalálja a halálos csapást.',
+    playNoise: 0,
+    randomPlayChance: 0,
+    skipPlayChance: 0,
+    randomTargetChance: 0,
+    lethalChance: 1,
+    attackNoise: 0,
+    minAttackScore: 0,
+    skipAttackChance: 0,
+    minBuffAllies: 2,
+    strictSpellGate: true,
+  },
+});
+
 const unitValue = (u) =>
   u.attack * 2 + u.health + (engine.hasKeyword(u, 'taunt') ? 2 : 0) + (u.shield ? 2 : 0);
 
-export function chooseAction(state, pid) {
+export function chooseAction(state, pid, difficulty = 'hard') {
   if (state.winner || state.current !== pid) return null;
-  return choosePlay(state, pid) ?? chooseAttack(state, pid) ?? { type: 'end' };
+  const cfg = DIFFICULTIES[difficulty] ?? DIFFICULTIES.hard;
+  return choosePlay(state, pid, cfg) ?? chooseAttack(state, pid, cfg) ?? { type: 'end' };
 }
 
 // --- Kijátszás ------------------------------------------------------------------
-function choosePlay(state, pid) {
+function choosePlay(state, pid, cfg) {
   const me = state.players[pid];
-  let best = null;
+  const candidates = [];
   for (const card of me.hand) {
     if (!engine.canPlayCard(state, pid, card.uid).ok) continue;
-    const ev = evaluatePlay(state, pid, card);
+    const ev = evaluatePlay(state, pid, card, cfg);
     if (!ev || ev.score <= 0) continue;
-    if (!best || ev.score > best.score) best = { ...ev, uid: card.uid };
+    candidates.push({ ...ev, uid: card.uid });
   }
-  return best ? { type: 'play', uid: best.uid, target: best.target ?? null } : null;
+  if (!candidates.length) return null;
+
+  // Könnyű fokozaton néha kihagy egy extra kijátszást, ha már van jelenléte vagy kevés a manája.
+  if (cfg.skipPlayChance > 0 && (me.board.length >= 2 || me.mana <= 2) && state.rng() < cfg.skipPlayChance) {
+    return null;
+  }
+
+  let pick;
+  if (cfg.randomPlayChance > 0 && state.rng() < cfg.randomPlayChance) {
+    pick = candidates[Math.floor(state.rng() * candidates.length)];
+  } else {
+    let bestScore = -Infinity;
+    for (const c of candidates) {
+      const s = c.score + (cfg.playNoise > 0 ? (state.rng() - 0.5) * cfg.playNoise : 0);
+      if (s > bestScore) { bestScore = s; pick = c; }
+    }
+  }
+  return pick ? { type: 'play', uid: pick.uid, target: pick.target ?? null } : null;
 }
 
-function evaluatePlay(state, pid, card) {
+function evaluatePlay(state, pid, card, cfg) {
   const me = state.players[pid];
-  let score = card.cost * 10 + 5;
+  const effects = engine.getEffects(card);
   let target = null;
+  let effectScore = 0;
+  let drawnSoFar = 0;
+  let lastHealEffective = 0;
 
-  if (card.type === 'unit') {
-    score += unitValue(card);
-    if (engine.hasKeyword(card, 'charge')) score += 3;
-  }
-
-  const fx = card.onPlay;
-  if (fx) {
+  for (const fx of effects) {
     switch (fx.type) {
       case 'draw': {
-        const n = fx.amount ?? 1;
-        const overflow = me.hand.length - 1 + n - RULES.maxHand;
-        if (overflow > 0) score -= overflow * 15;
-        if (me.deck.length < n) score -= 20; // ne fárassza magát
-        score += n * 4;
+        const n = Math.max(1, fx.amount ?? 1);
+        drawnSoFar += n;
+        const overflow = Math.max(0, me.hand.length - 1 + drawnSoFar - RULES.maxHand);
+        effectScore += n * 6 - overflow * 12 - (me.deck.length < drawnSoFar ? 20 : 0);
         break;
       }
-      case 'damageRandomEnemy':
-        score += (fx.amount ?? 1) * 3;
+      case 'damageRandomEnemy': {
+        effectScore += (fx.amount ?? 1) * 3.5;
         break;
+      }
       case 'damageTarget': {
-        const pick = pickDamageTarget(state, pid, card, fx.amount ?? 1);
+        const pick = pickDamageTarget(state, pid, card, fx.amount ?? 1, cfg);
         if (!pick) return null;
-        if (card.type === 'spell' && pick.score < 5) return null; // tartogatja jobb célpontra
-        target = pick.target;
-        score = card.type === 'spell' ? pick.score : score + pick.score;
+        if (!target) target = pick.target;
+        effectScore += pick.score;
         break;
       }
       case 'buffAllies': {
         const allies = me.board.length;
         const per = (fx.attack ?? 0) + (fx.health ?? 0);
-        if (card.type === 'spell') {
-          if (allies < 2) return null; // tartogatja, amíg érdemes
-          score = card.cost * 6 + allies * per * 6;
-        } else {
-          score += allies * per * 5;
+        if (card.type === 'spell' && effects.length === 1 && allies < cfg.minBuffAllies) {
+          return null;
         }
+        effectScore += allies * per * 5;
+        break;
+      }
+      case 'heal': {
+        // Csak a ténylegesen visszatölthető életerő ér valamit; alacsony HP-nál sokkal többet.
+        const effective = Math.min(fx.amount ?? 1, me.maxHp - me.hp);
+        lastHealEffective = effective;
+        const urgency = me.hp <= 8 ? 3 : me.hp <= 14 ? 1.5 : 0.7;
+        effectScore += effective * 4 * urgency;
+        break;
+      }
+      case 'manaLock': {
+        effectScore += manaLockValue(state, pid, fx.amount ?? fx.manaLoss ?? 1);
         break;
       }
     }
   }
+
+  let score;
+  if (card.type === 'unit') {
+    score = card.cost * 10 + 5 + unitValue(card) + (engine.hasKeyword(card, 'charge') ? 3 : 0) + effectScore;
+  } else if (effects.length === 1 && effects[0].type === 'heal') {
+    if (cfg.strictSpellGate && lastHealEffective <= 0) return null; // 20 HP-nál nem pazarolja
+    score = 4 + card.cost * 4 + effectScore;
+  } else {
+    if (cfg.strictSpellGate && effectScore < 5) return null; // tartogatja jobb alkalomra
+    score = card.cost * 5 + effectScore;
+  }
+
   return { score, target };
 }
 
-function pickDamageTarget(state, pid, card, amount) {
+/**
+ * Mennyit ér az ellenfél lassítása: csak annyi mana számít, amennyit az ellenfél
+ * a következő körében ténylegesen elveszít (a meglévő büntetés és a 0-s alsó határ miatt).
+ * Középjátékban (4+ mana) többet ér, mert ott tervez nagyobb lapokat.
+ */
+function manaLockValue(state, pid, manaLoss) {
+  const opp = state.players[opponentOf(pid)];
+  const nextMax = Math.min(RULES.maxMana, opp.maxMana + 1);
+  const available = Math.max(0, nextMax - (opp.nextTurnManaPenalty ?? 0));
+  const real = Math.min(manaLoss, available);
+  return real * (nextMax >= 4 ? 8 : 5);
+}
+
+function pickDamageTarget(state, pid, card, amount, cfg) {
   const opp = state.players[opponentOf(pid)];
   const targets = engine.getPlayTargets(state, pid, card).filter((t) => t.owner === opp.id);
+  if (!targets.length) return null;
+
+  if (cfg.randomTargetChance > 0 && state.rng() < cfg.randomTargetChance) {
+    const pick = targets[Math.floor(state.rng() * targets.length)];
+    return { target: pick, score: 12 };
+  }
+
   let best = null;
   for (const t of targets) {
     let s;
@@ -96,7 +200,7 @@ function pickDamageTarget(state, pid, card, amount) {
 }
 
 // --- Támadás --------------------------------------------------------------------
-function chooseAttack(state, pid) {
+function chooseAttack(state, pid, cfg) {
   const me = state.players[pid];
   const opp = state.players[opponentOf(pid)];
   const ready = me.board.filter(engine.canUnitAttack).sort((a, b) => b.attack - a.attack);
@@ -106,20 +210,28 @@ function chooseAttack(state, pid) {
   const oppTaunts = opp.board.filter((u) => engine.hasKeyword(u, 'taunt'));
   const totalAtk = ready.reduce((s, u) => s + u.attack, 0);
 
-  // Halálos csapás: ha nincs provokáló és az összes támadás elég, irány a hős.
-  if (!oppTaunts.length && totalAtk >= opp.hp) {
+  // Halálos csapás: nehézségtől függő eséllyel ismeri fel.
+  if (!oppTaunts.length && totalAtk >= opp.hp && cfg.lethalChance > 0 && state.rng() < cfg.lethalChance) {
     return { type: 'attack', attackerUid: ready[0].uid, target: engine.heroRef(opp.id) };
+  }
+
+  // Könnyű fokozaton néha elfelejt támadni, ha nincs azonnali veszély.
+  if (cfg.skipAttackChance > 0 && me.hp > 10 && state.rng() < cfg.skipAttackChance) {
+    return null;
   }
 
   const lowHp = me.hp <= 8;
   let best = null;
   for (const a of ready) {
     for (const t of targets) {
-      const s = scoreAttack(a, t, opp, lowHp);
-      if (!best || s > best.score) best = { score: s, attackerUid: a.uid, target: t };
+      const base = scoreAttack(a, t, opp, lowHp);
+      const s = base + (cfg.attackNoise > 0 ? (state.rng() - 0.5) * cfg.attackNoise : 0);
+      if (!best || s > best.score) best = { score: s, base, attackerUid: a.uid, target: t };
     }
   }
-  if (best && best.score >= 0) return { type: 'attack', attackerUid: best.attackerUid, target: best.target };
+  if (best && best.base >= cfg.minAttackScore) {
+    return { type: 'attack', attackerUid: best.attackerUid, target: best.target };
+  }
 
   // Minden opció rossz. Provokálónál akkor is nekimegy, ha összefogva áttörhetik.
   if (oppTaunts.length) {

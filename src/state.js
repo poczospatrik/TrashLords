@@ -22,7 +22,62 @@ export const KEYWORDS = Object.freeze({
   shield: { label: 'Pajzs', icon: '🛡️', desc: 'Az első beérkező sebzést teljesen elnyeli, majd eltűnik.' },
 });
 
-export const ONPLAY_TYPES = Object.freeze(['draw', 'damageRandomEnemy', 'damageTarget', 'buffAllies']);
+export const ONPLAY_TYPES = Object.freeze([
+  'draw',
+  'damageRandomEnemy',
+  'damageTarget',
+  'buffAllies',
+  'heal',
+  'manaLock',
+]);
+
+/**
+ * Normalizálja a kártya onPlay mezőjét validált atomi effekt-tömbbé.
+ * Elfogad egyetlen objektumot vagy objektumok tömbjét, és visszafelé
+ * kompatibilisen kibontja a régi kombinált típusokat is.
+ */
+export function normalizeOnPlay(rawOnPlay, where = '', errors = []) {
+  if (!rawOnPlay) return [];
+  const rawList = Array.isArray(rawOnPlay) ? rawOnPlay : [rawOnPlay];
+  const result = [];
+  let targetCount = 0;
+
+  for (const fx of rawList) {
+    if (!fx || typeof fx !== 'object' || typeof fx.type !== 'string') {
+      errors.push(`${where}: érvénytelen onPlay effekt – kihagyva.`);
+      continue;
+    }
+    if (fx.type === 'damageAndManaLock') {
+      result.push({ type: 'damageTarget', amount: fx.amount ?? 1, target: fx.target ?? 'enemy' });
+      targetCount += 1;
+      result.push({ type: 'manaLock', amount: fx.manaLoss ?? fx.amount ?? 1 });
+      continue;
+    }
+    if (fx.type === 'manaLockAndDraw') {
+      result.push({ type: 'manaLock', amount: fx.manaLoss ?? 1 });
+      const drawAmt = fx.draw ?? 1;
+      if (drawAmt > 0) result.push({ type: 'draw', amount: drawAmt });
+      continue;
+    }
+    if (!ONPLAY_TYPES.includes(fx.type)) {
+      errors.push(`${where}: ismeretlen onPlay típus "${fx.type}" – kihagyva.`);
+      continue;
+    }
+    if (fx.type === 'manaLock') {
+      result.push({ ...fx, amount: fx.amount ?? fx.manaLoss ?? 1 });
+      continue;
+    }
+    if (fx.type === 'damageTarget') {
+      targetCount += 1;
+    }
+    result.push({ ...fx });
+  }
+
+  if (targetCount > 1) {
+    errors.push(`${where}: több damageTarget effekt van egy kártyán – ugyanazt az egy kiválasztott célpontot fogják használni.`);
+  }
+  return result;
+}
 
 export function opponentOf(pid) {
   return pid === PLAYER ? AI : PLAYER;
@@ -61,11 +116,7 @@ export function validateCards(rawCards) {
       errors.push(`${where}: ismeretlen kulcsszó "${k}" – kihagyva.`);
       return false;
     });
-    let onPlay = null;
-    if (raw.onPlay) {
-      if (ONPLAY_TYPES.includes(raw.onPlay.type)) onPlay = { ...raw.onPlay };
-      else errors.push(`${where}: ismeretlen onPlay típus "${raw.onPlay.type}" – kihagyva.`);
-    }
+    const onPlay = normalizeOnPlay(raw.onPlay, where, errors);
     seen.add(raw.id);
     cards.push({
       id: raw.id,
@@ -79,6 +130,7 @@ export function validateCards(rawCards) {
       description: String(raw.description ?? ''),
       flavorText: String(raw.flavorText ?? ''),
       image: raw.image === undefined ? `assets/cards/${raw.id}.png` : String(raw.image || ''),
+      imageFocus: raw.imageFocus ? String(raw.imageFocus) : '',
     });
   });
   return { cards, errors };
@@ -153,10 +205,11 @@ export function createCardInstance(state, def, owner) {
     maxHealth: def.health,
     baseHealth: def.health,
     keywords: [...def.keywords],
-    onPlay: def.onPlay ? { ...def.onPlay } : null,
+    onPlay: Array.isArray(def.onPlay) ? def.onPlay.map((fx) => ({ ...fx })) : (def.onPlay ? [{ ...def.onPlay }] : []),
     description: def.description,
     flavorText: def.flavorText,
     image: def.image,
+    imageFocus: def.imageFocus ?? '',
     shield: def.keywords.includes('shield'),
     canAttack: false,
   };
@@ -200,6 +253,7 @@ export function createGameState({ cards, decks = null, rng = Math.random, firstP
       maxHp: RULES.startingHp,
       mana: 0,
       maxMana: 0,
+      nextTurnManaPenalty: 0, // a következő saját kör elején ennyivel kevesebb mana töltődik vissza
       deck: [],
       hand: [],
       board: [],
